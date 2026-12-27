@@ -13,7 +13,10 @@
 | `inject_bad_bar` / `run_storage_lab` | no / no |
 
 ## How to run
-Import `job.yml` as a Databricks job, point the notebook paths at your Git folder, then click **Run now**. Bronze passes `batch_id` to Silver as a task value.
+1. Create a Databricks Git folder from this repo and check out the homework branch.
+2. In `01_bronze`, add `yfinance==1.9.0` under Environment → Dependencies and apply. Keep `fetch_yahoo.py` in the same folder.
+3. Create a job from `job.yml`, replacing `<your-email>` in the notebook paths.
+4. Click **Run now**. Bronze passes `batch_id` to Silver as a task value.
 
 ## Job run
 ![Job run with three successful tasks](images/job_run.png)
