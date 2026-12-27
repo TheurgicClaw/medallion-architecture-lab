@@ -21,6 +21,11 @@
 ## Job run
 ![Job run with three successful tasks](images/job_run.png)
 
+## Bronze snapshots
+Silver was run with this same `batch_id` (passed by the job as a task value).
+
+![Bronze snapshots for the batch](images/bronze.png)
+
 ## Published tables
 
 | Check | Result |
