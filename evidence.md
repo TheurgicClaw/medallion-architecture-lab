@@ -7,9 +7,9 @@
 | Symbols | AAPL, MSFT, NVDA |
 | Start | 2025-01-01 |
 | End (exclusive) | 2026-12-01 |
-| Catalog / schema | `___` / `___` |
+| Catalog / schema | `workspace` / `default` |
 | Prefix | `stock_pipe` |
-| Bronze `batch_id` | `___` |
+| Bronze `batch_id` | `7f6d6ed27935765bd52171517bf5b0074f0c3fc6f8aaeeb4fe11c3f52e35566e` |
 | `inject_bad_bar` / `run_storage_lab` | no / no |
 
 ## How to run
