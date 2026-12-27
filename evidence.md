@@ -1,20 +1,78 @@
-# Evidence
+# Evidence: Yahoo Finance medallion pipeline
+
 ## Run settings
-symbols: AAPL,MSFT,NVDA | start: 2025-01-01 | end (exclusive): 2026-12-01
-catalog: ___ | schema: ___ | prefix: stock_pipe | batch_id: ___
-inject_bad_bar: no | run_storage_lab: no
+
+| Setting | Value |
+|---|---|
+| Symbols | AAPL, MSFT, NVDA |
+| Start | 2025-01-01 |
+| End (exclusive) | 2026-12-01 |
+| Catalog / schema | `___` / `___` |
+| Prefix | `stock_pipe` |
+| Bronze `batch_id` | `___` |
+| `inject_bad_bar` / `run_storage_lab` | no / no |
 
 ## How to run
-Import job.yml as a Databricks job (fix notebook paths), then Run now.
+Import `job.yml` as a Databricks job, point the notebook paths at your Git folder, then click **Run now**. Bronze passes `batch_id` to Silver as a task value.
 
 ## Job run
-(screenshot: three green tasks, Bronze batch ID)
+![Job run with three successful tasks](images/job_run.png)
 
 ## Published tables
-(screenshots: Silver counts per ticker, sample dates and volumes, quarantine counts, zero_volume warning, AAPL March 2025 match, crossover table)
+
+| Check | Result |
+|---|---|
+| Silver rows | 1,437 (479 each for AAPL, MSFT, NVDA) |
+| Quarantined rows | 0 (no rejects) |
+| `zero_volume` warnings | 0 |
+| Monthly Gold rows | 69 |
+| Crossover events | 3 |
+
+### Sample Silver rows
+
+| Symbol | Date | Volume |
+|---|---|---|
+| AAPL | 2026-11-27 | 22,683,900 |
+| MSFT | 2026-11-27 | 12,489,400 |
+| NVDA | 2026-11-27 | 185,759,600 |
+
+### Gold vs Silver: AAPL, March 2025
+
+| Metric | Gold | Silver |
+|---|---|---|
+| Sessions | 21 | 21 |
+| Total volume | 1,115,239,500 | 1,115,239,500 |
+
+### Crossovers
+
+| Symbol | Date | Signal | SMA 50 | SMA 200 |
+|---|---|---|---|---|
+| MSFT | 2026-01-21 | death_cross | 482.72 | 482.98 |
+| MSFT | 2026-08-31 | golden_cross | 433.21 | 431.17 |
+| NVDA | 2026-11-27 | death_cross | 202.28 | 202.68 |
+
+![Query output](images/tables.png)
 
 ## Replay
-(screenshot: four SAME lines, empty duplicates table)
+Silver and Gold were rerun with the same `batch_id`, without refetching.
 
-## Inline checks (05_checks)
-(screenshots: Silver rules, rollup, golden/death cross with previous and current SMAs, warm-up and same-side rows)
+| Table | Before | After | Result |
+|---|---|---|---|
+| Silver | 1,437 | 1,437 | SAME |
+| Quarantine (batch) | 0 | 0 | SAME |
+| Monthly Gold | 69 | 69 | SAME |
+| Crossovers | 3 | 3 | SAME |
+
+![Replay output](images/replay.png)
+
+## Inline checks (`05_checks`)
+These use made-up rows, separate from the live tables.
+
+- Weekend bar with fractional volume: `weekend_session` only.
+- Weekday bar with fractional volume: `fractional_volume`.
+- Zero-volume bar: accepted, 1 session, 0 volume.
+- Golden and death cross: one of each, with previous and current SMAs.
+- Warm-up and same-side rows: no signal.
+
+![Silver rules and crossover events](images/checks1.png)
+![Warm-up and same-side rows](images/checks2.png)
