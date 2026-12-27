@@ -130,4 +130,4 @@ dbutils.jobs.taskValues.set(key="batch_id", value=batch_id)
 
 # COMMAND ----------
 
-display(spark.sql("SELECT batch_id, symbol, requested_from, requested_to_exclusive FROM stock_pipe_bronze WHERE batch_id LIKE '7f6d6ed2%' ORDER BY symbol"))
+#display(spark.sql("SELECT batch_id, symbol, requested_from, requested_to_exclusive FROM stock_pipe_bronze WHERE batch_id LIKE '7f6d6ed2%' ORDER BY symbol"))
