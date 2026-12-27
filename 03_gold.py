@@ -1,10 +1,15 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Gold: build a monthly stock summary
 # MAGIC Use the same catalog, schema, and prefix as Silver. This notebook rebuilds a managed
 # MAGIC Delta table from all current Silver rows, with one row per source, ticker, interval, and month.
 
 # COMMAND ----------
+
 active_catalog, active_schema = spark.sql("SELECT current_catalog(), current_schema()").first()
 for name, default in {
     "catalog": active_catalog,
@@ -14,6 +19,7 @@ for name, default in {
     dbutils.widgets.text(name, default)
 
 # COMMAND ----------
+
 import re
 
 catalog, schema, prefix = (dbutils.widgets.get(k).strip() for k in ("catalog", "schema", "prefix"))
@@ -30,6 +36,7 @@ if not spark.catalog.tableExists(silver):
     raise ValueError(f"Run Silver first with these settings: {silver}")
 
 # COMMAND ----------
+
 # MAGIC %md
 # MAGIC ## Aggregate the available sessions
 # MAGIC `close_change_pct` compares the first and last available closes in each month. It is
@@ -37,6 +44,7 @@ if not spark.catalog.tableExists(silver):
 # MAGIC does not include dividends.
 
 # COMMAND ----------
+
 spark.sql(f"""
 CREATE OR REPLACE TABLE {gold} USING DELTA AS
 WITH monthly AS (
@@ -65,3 +73,36 @@ covered = summary.agg({"observed_sessions": "sum"}).first()[0] or 0
 assert covered == spark.table(silver).count(), "Gold session counts do not reconcile to Silver."
 print(f"Gold contains {summary.count()} monthly rows covering {covered} Silver bars.")
 display(summary.orderBy("source", "symbol", "bar_month"))
+
+# COMMAND ----------
+
+crossovers = table("gold_crossovers")
+
+spark.sql(f"""
+CREATE OR REPLACE TABLE {crossovers} USING DELTA AS
+WITH a AS (
+  SELECT source, symbol, bar_interval, bar_date,
+    CASE WHEN count(*) OVER w50 = 50 THEN avg(close) OVER w50 END AS sma_50,
+    CASE WHEN count(*) OVER w200 = 200 THEN avg(close) OVER w200 END AS sma_200
+  FROM {silver}
+  WINDOW
+    w50 AS (PARTITION BY source, symbol, bar_interval ORDER BY bar_date
+            ROWS BETWEEN 49 PRECEDING AND CURRENT ROW),
+    w200 AS (PARTITION BY source, symbol, bar_interval ORDER BY bar_date
+             ROWS BETWEEN 199 PRECEDING AND CURRENT ROW)
+),
+c AS (
+  SELECT *, lag(sma_50) OVER s AS p50, lag(sma_200) OVER s AS p200
+  FROM a
+  WINDOW s AS (PARTITION BY source, symbol, bar_interval ORDER BY bar_date)
+),
+d AS (
+  SELECT source, symbol, bar_interval, bar_date, sma_50, sma_200,
+    CASE WHEN p50 <= p200 AND sma_50 > sma_200 THEN 'golden_cross'
+         WHEN p50 >= p200 AND sma_50 < sma_200 THEN 'death_cross' END AS signal_type
+  FROM c
+)
+SELECT * FROM d WHERE signal_type IS NOT NULL
+""")
+
+display(spark.table(crossovers).orderBy("symbol", "bar_date"))

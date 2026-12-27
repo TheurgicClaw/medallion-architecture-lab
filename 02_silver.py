@@ -1,22 +1,28 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Silver: validate daily bars
 # MAGIC Use the same catalog, schema, and prefix as Bronze. Set `batch_id` to the value printed by Bronze.
 # MAGIC Rerun Silver with the same ID to replay the snapshot from the Bronze Delta table without calling Yahoo.
 
 # COMMAND ----------
+
 active_catalog, active_schema = spark.sql("SELECT current_catalog(), current_schema()").first()
 for name, default in {
     "catalog": active_catalog,
     "schema": active_schema,
     "prefix": "stock_lab",
-    "batch_id": "",
+    "batch_id": "7f6d6ed27935765bd52171517bf5b0074f0c3fc6f8aaeeb4fe11c3f52e35566e",
 }.items():
     dbutils.widgets.text(name, default)
 dbutils.widgets.dropdown("inject_bad_bar", "yes", ["yes", "no"])
 dbutils.widgets.dropdown("run_storage_lab", "no", ["yes", "no"])
 
 # COMMAND ----------
+
 import re
 
 from pyspark.sql import functions as F, Window
@@ -42,6 +48,7 @@ if not batch.take(1):
     raise ValueError(f"Batch {batch_id!r} not found in {bronze}. Copy the ID printed by Bronze.")
 
 # COMMAND ----------
+
 # MAGIC %md
 # MAGIC ## Classify and quarantine
 # MAGIC Collapse exact duplicates. Reject malformed records, dates outside the requested range,
@@ -49,6 +56,7 @@ if not batch.take(1):
 # MAGIC The optional negative-volume test leaves Bronze unchanged.
 
 # COMMAND ----------
+
 prices = ("open", "high", "low", "close", "volume")
 bar_schema = "array<struct<date:string,open:double,high:double,low:double,close:double,volume:double>>"
 key = ("source", "symbol", "bar_interval", "bar_date")
@@ -82,6 +90,16 @@ valid = f"""
   AND high >= greatest(open, close, low)
   AND low <= least(open, close, high)
 """
+# classified = bars.dropDuplicates().withColumn(
+#     "reject_reason",
+#     F.when(F.col("missing_record"), F.lit("missing_or_unparseable_record"))
+#      .when(~F.coalesce(F.expr("""
+#          raw_date = CAST(bar_date AS STRING)
+#          AND bar_date >= CAST(requested_from AS DATE)
+#          AND bar_date < CAST(requested_to_exclusive AS DATE)
+#      """), F.lit(False)), F.lit("invalid_session_date"))
+#      .when(~F.coalesce(F.expr(valid), F.lit(False)), F.lit("invalid_ohlcv"))
+# )
 classified = bars.dropDuplicates().withColumn(
     "reject_reason",
     F.when(F.col("missing_record"), F.lit("missing_or_unparseable_record"))
@@ -91,6 +109,15 @@ classified = bars.dropDuplicates().withColumn(
          AND bar_date < CAST(requested_to_exclusive AS DATE)
      """), F.lit(False)), F.lit("invalid_session_date"))
      .when(~F.coalesce(F.expr(valid), F.lit(False)), F.lit("invalid_ohlcv"))
+     .when(F.expr("""
+         source = 'yahoo' AND bar_interval = '1d'
+         AND symbol IN ('AAPL', 'MSFT', 'NVDA')
+         AND dayofweek(bar_date) IN (1, 7)
+     """), F.lit("weekend_session"))
+     .when(F.expr("""
+         source = 'yahoo' AND bar_interval = '1d'
+         AND volume != floor(volume)
+     """), F.lit("fractional_volume"))
 )
 classified = classified.withColumn(
     "valid_versions",
@@ -114,8 +141,13 @@ if missing_symbols:
     print("No valid rows for:", [(row.source, row.symbol) for row in missing_symbols])
 if inject_bad_bar:
     assert rejected.where("symbol = '__DQ_TEST__' AND reject_reason = 'invalid_ohlcv'").take(1)
+zero_volume = accepted.where(
+    "source = 'yahoo' AND bar_interval = '1d' AND volume = 0"
+).count()
+print(f"zero_volume warnings for batch {batch_id}: {zero_volume}")
 
 # COMMAND ----------
+
 # MAGIC %md
 # MAGIC ## Write managed Delta tables
 # MAGIC A `MERGE` keeps one row per bar key in this single-writer lab. Delta's `NOT NULL` and
@@ -123,6 +155,7 @@ if inject_bad_bar:
 # MAGIC Replaying an older batch can restore older values for overlapping keys.
 
 # COMMAND ----------
+
 spark.sql(f"""
 CREATE TABLE IF NOT EXISTS {quarantine} (
   source STRING, symbol STRING, bar_interval STRING, bar_date DATE,
@@ -175,6 +208,7 @@ if inject_bad_bar:
         raise AssertionError("The Delta CHECK did not reject the negative volume.")
 
 # COMMAND ----------
+
 # MAGIC %md
 # MAGIC ## Optional: compare layouts
 # MAGIC Set `run_storage_lab` to `yes` to rebuild two dedicated benchmark tables from the
@@ -182,6 +216,7 @@ if inject_bad_bar:
 # MAGIC table before and after `OPTIMIZE`. The sample is too small to measure query speed.
 
 # COMMAND ----------
+
 if dbutils.widgets.get("run_storage_lab") == "yes":
     snapshot = stored.join(accepted.select(*key), list(key), "left_semi").select(*columns).withColumn(
         "bar_month", F.trunc("bar_date", "month")
